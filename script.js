@@ -780,7 +780,8 @@
       this._drawForegroundWaves(ctx, w, h, horizonY, camX, time);
       this._drawMist(ctx, w, h, camX, time);
 
-      // 7. Side-Scrolling Platformer Terrain (Bridges, Cliffs, Elevated Ledges, Trees, Lanterns, Switches)
+      // 7. Side-Scrolling Platformer Terrain & Electrical Circuit Pathways
+      this._drawElectricalConnections(ctx, horizonY, camX, lamp, time);
       this._drawBridges(ctx, horizonY, camX);
       this._drawPlatforms(ctx, h, horizonY, camX);
       this._drawLedges(ctx, horizonY, camX);
@@ -1329,6 +1330,113 @@
       ctx.restore();
     }
 
+    _drawElectricalConnections(ctx, horizonY, camX, lamp, time) {
+      const junctionX = lamp.x;
+      const junctionY = lamp.baseY - 12;
+      const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      const allComplete = activeCount === WorldLayout.switches.length;
+
+      ctx.save();
+
+      // Main vertical riser conduit from lighthouse junction up to Fresnel commutator
+      ctx.beginPath();
+      ctx.moveTo(junctionX, junctionY);
+      ctx.lineTo(lamp.x, lamp.y + 12);
+      ctx.lineWidth = allComplete ? 5 : 3;
+      ctx.strokeStyle = allComplete
+        ? 'rgba(110, 255, 210, 0.72)'
+        : activeCount > 0
+        ? 'rgba(255, 207, 86, 0.45)'
+        : 'rgba(140, 160, 175, 0.22)';
+      ctx.stroke();
+
+      // Draw each switch-to-lighthouse pathway
+      for (let i = 0; i < WorldLayout.switches.length; i++) {
+        const sw = WorldLayout.switches[i];
+        const sx = sw.x - camX;
+        const sy = horizonY + sw.yOffset - 10;
+        const dropOffset = 18 + (i % 3) * 14;
+        const midY = Math.max(sy, junctionY) + dropOffset;
+
+        // Smooth curved conduit path
+        const buildPath = () => {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.bezierCurveTo(
+            sx + (junctionX - sx) * 0.25,
+            midY,
+            junctionX - (junctionX - sx) * 0.25,
+            midY,
+            junctionX,
+            junctionY
+          );
+        };
+
+        if (sw.active) {
+          // Glowing energized outer bloom
+          buildPath();
+          ctx.strokeStyle = allComplete
+            ? 'rgba(110, 255, 210, 0.28)'
+            : 'rgba(255, 207, 86, 0.22)';
+          ctx.lineWidth = 8;
+          ctx.stroke();
+
+          // Bright energized core
+          buildPath();
+          ctx.strokeStyle = allComplete ? '#6effd2' : '#ffcf56';
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          // Animated traveling energy pulse dashes
+          ctx.save();
+          ctx.setLineDash([12, 22]);
+          ctx.lineDashOffset = -(time * (allComplete ? 95 : 65) + i * 17);
+          buildPath();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.85;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Inactive insulated cable
+          buildPath();
+          ctx.strokeStyle = 'rgba(28, 44, 58, 0.72)';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Faint dashed copper indicator showing incomplete circuit
+          ctx.save();
+          ctx.setLineDash([6, 10]);
+          buildPath();
+          ctx.strokeStyle = 'rgba(201, 88, 68, 0.42)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Junction box node at lighthouse base
+      const nodeGlow = allComplete
+        ? 'rgba(110, 255, 210, 0.5)'
+        : activeCount > 0
+        ? 'rgba(255, 207, 86, 0.35)'
+        : 'rgba(201, 88, 68, 0.25)';
+      const grad = ctx.createRadialGradient(junctionX, junctionY, 1, junctionX, junctionY, 22);
+      grad.addColorStop(0, nodeGlow);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(junctionX, junctionY, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = allComplete ? '#6effd2' : activeCount > 0 ? '#ffcf56' : '#c95844';
+      ctx.beginPath();
+      ctx.arc(junctionX, junctionY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
     _drawSwitches(ctx, horizonY, camX, nearbySwitchId, time) {
       ctx.save();
       for (const sw of WorldLayout.switches) {
@@ -1595,6 +1703,7 @@
         btnPause: document.getElementById('btn-pause'),
         btnAudio: document.getElementById('btn-toggle-audio'),
         hudSwitches: document.getElementById('hud-switches'),
+        hudCircuit: document.getElementById('hud-circuit'),
         hudAnim: document.getElementById('hud-anim'),
         hudAngle: document.getElementById('hud-angle'),
         hudPhase: document.getElementById('hud-phase'),
@@ -1769,8 +1878,21 @@
       const animLabel =
         this.player.animState.charAt(0).toUpperCase() + this.player.animState.slice(1);
       const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      const allActive = activeCount === WorldLayout.switches.length;
       if (this.ui.hudSwitches) {
         this.ui.hudSwitches.textContent = `${activeCount}/${WorldLayout.switches.length}`;
+      }
+      if (this.ui.hudCircuit) {
+        this.ui.hudCircuit.textContent = allActive
+          ? 'Complete'
+          : activeCount > 0
+          ? 'Partial'
+          : 'Open';
+        this.ui.hudCircuit.style.color = allActive
+          ? '#6effd2'
+          : activeCount > 0
+          ? '#ffcf56'
+          : '#c95844';
       }
       this.ui.hudAnim.textContent = animLabel;
       this.ui.hudAngle.textContent = `${String(deg).padStart(3, '0')}°`;
