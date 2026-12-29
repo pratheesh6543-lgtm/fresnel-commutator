@@ -229,9 +229,11 @@
       // Physics
       this.vx = 0;
       this.vy = 0;
-      this.moveSpeed = 240;
-      this.accel = 1650;
-      this.friction = 1450;
+      this.moveSpeed = 260;
+      this.accel = 1800;
+      this.airAccel = 1150;
+      this.friction = 1550;
+      this.airDrag = 280;
       this.gravity = 1280;
       this.jumpVelocity = -505;
       this.onGround = true;
@@ -288,15 +290,18 @@
     update(dt, input, worldWidth) {
       const dir = input.getHorizontalInput();
 
-      // Horizontal acceleration & friction
+      // Horizontal acceleration & friction (smooth ground and air control)
+      const currentAccel = this.onGround ? this.accel : this.airAccel;
+      const currentDrag = this.onGround ? this.friction : this.airDrag;
+
       if (dir !== 0) {
         this.facing = dir;
-        this.vx += dir * this.accel * dt;
+        this.vx += dir * currentAccel * dt;
         if (Math.abs(this.vx) > this.moveSpeed) {
           this.vx = Math.sign(this.vx) * this.moveSpeed;
         }
       } else {
-        const decel = this.friction * dt;
+        const decel = currentDrag * dt;
         if (Math.abs(this.vx) <= decel) {
           this.vx = 0;
         } else {
@@ -312,10 +317,19 @@
         this.squashY = 1.18;
       }
 
-      // Integrate motion
+      // Integrate motion & enforce game world boundaries
       const prevBottom = this.y + this.height;
       this.x += this.vx * dt;
-      this.x = Math.max(16, Math.min(worldWidth - this.width - 16, this.x));
+
+      const minX = 16;
+      const maxX = worldWidth - this.width - 16;
+      if (this.x <= minX) {
+        this.x = minX;
+        if (this.vx < 0) this.vx = 0;
+      } else if (this.x >= maxX) {
+        this.x = maxX;
+        if (this.vx > 0) this.vx = 0;
+      }
 
       this.vy += this.gravity * dt;
       this.y += this.vy * dt;
@@ -350,8 +364,8 @@
           ? 'jump'
           : 'fall'
         : Math.abs(this.vx) > 18
-        ? 'walk'
-        : 'idle';
+          ? 'walk'
+          : 'idle';
 
       if (nextState !== this.animState) {
         this.animState = nextState;
