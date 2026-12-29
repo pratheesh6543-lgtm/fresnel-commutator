@@ -172,6 +172,36 @@
   };
 
   /* -------------------------------------------------------------------------- */
+  /* Puzzle Definitions (3 Logical & Achievable Coastal Stages)                 */
+  /* -------------------------------------------------------------------------- */
+  const PuzzleDefinitions = [
+    {
+      name: 'West Relay',
+      fogLevel: 0,
+      requiredSwitches: ['sw-1', 'sw-2', 'sw-3'],
+      requiredRotorDirs: {},
+      requiredTokens: 0,
+      hint: 'Activate West Pier, Tower Relay & Mid Reef switches.',
+    },
+    {
+      name: 'Phase Sync',
+      fogLevel: 1,
+      requiredSwitches: ['sw-1', 'sw-2', 'sw-3', 'sw-4', 'sw-5'],
+      requiredRotorDirs: { 'rot-1': 1, 'rot-2': -1 },
+      requiredTokens: 1,
+      hint: 'All 5 switches ON, West Rotor CW, East Rotor CCW, 1 token slotted.',
+    },
+    {
+      name: 'Full Resonance',
+      fogLevel: 2,
+      requiredSwitches: ['sw-1', 'sw-2', 'sw-3', 'sw-4', 'sw-5'],
+      requiredRotorDirs: { 'rot-1': 1, 'rot-2': -1 },
+      requiredTokens: 3,
+      hint: 'All 5 switches ON, rotors aligned, and all 3 tokens slotted.',
+    },
+  ];
+
+  /* -------------------------------------------------------------------------- */
   /* Asset Manager                                                              */
   /* -------------------------------------------------------------------------- */
   class AssetManager {
@@ -226,6 +256,9 @@
         }
         if (e.code === 'KeyF' && typeof this.callbacks.onInteractToken === 'function') {
           this.callbacks.onInteractToken();
+        }
+        if (e.code === 'KeyC' && typeof this.callbacks.onVerifyPuzzle === 'function') {
+          this.callbacks.onVerifyPuzzle();
         }
       });
 
@@ -2137,6 +2170,8 @@
         wind: { strength: 0, timer: 0, active: false, dir: 1 },
         fogLevel: GameConfig.fog.defaultLevel,
         fogIntensity: GameConfig.fog.levels[GameConfig.fog.defaultLevel].intensity,
+        puzzleIndex: 0,
+        allSolved: false,
       };
 
       this.ui = {
@@ -2145,7 +2180,10 @@
         overlayDesc: document.getElementById('overlay-desc'),
         btnStart: document.getElementById('btn-start'),
         btnPause: document.getElementById('btn-pause'),
+        btnCheck: document.getElementById('btn-check-puzzle'),
         btnAudio: document.getElementById('btn-toggle-audio'),
+        toast: document.getElementById('puzzle-toast'),
+        hudPuzzle: document.getElementById('hud-puzzle'),
         hudSwitches: document.getElementById('hud-switches'),
         hudCircuit: document.getElementById('hud-circuit'),
         hudWind: document.getElementById('hud-wind'),
@@ -2184,6 +2222,12 @@
       this.ui.btnPause.addEventListener('click', () => {
         this.togglePause();
       });
+
+      if (this.ui.btnCheck) {
+        this.ui.btnCheck.addEventListener('click', () => {
+          this.verifyPuzzle();
+        });
+      }
 
       this.ui.btnAudio.addEventListener('click', () => {
         const on = this.audio.toggle();
@@ -2239,6 +2283,12 @@
           nearbyTok.slotted = false;
           nearbyTok.carried = true;
           this.state.carriedToken = nearbyTok;
+        }
+      };
+
+      this.input.callbacks.onVerifyPuzzle = () => {
+        if (this.state.mode === 'running') {
+          this.verifyPuzzle();
         }
       };
     }
@@ -2501,6 +2551,65 @@
       return closest;
     }
 
+    showToast(message, kind = 'info') {
+      if (!this.ui.toast) return;
+      this.ui.toast.textContent = message;
+      this.ui.toast.className = `puzzle-toast visible ${kind}`;
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => {
+        this.ui.toast.classList.remove('visible');
+      }, 3200);
+    }
+
+    verifyPuzzle() {
+      if (this.state.allSolved) {
+        this.showToast('All 3 Fresnel puzzles solved!', 'success');
+        return;
+      }
+
+      const puzzle = PuzzleDefinitions[this.state.puzzleIndex];
+      const missing = [];
+
+      // Check required switches
+      const inactiveReq = puzzle.requiredSwitches.filter((id) => {
+        const sw = WorldLayout.switches.find((s) => s.id === id);
+        return !sw || !sw.active;
+      });
+      if (inactiveReq.length > 0) {
+        missing.push(`${inactiveReq.length} switch(es) OFF`);
+      }
+
+      // Check required rotor directions
+      for (const [rotId, reqDir] of Object.entries(puzzle.requiredRotorDirs)) {
+        const rotor = WorldLayout.rotors.find((r) => r.id === rotId);
+        if (rotor && rotor.dir !== reqDir) {
+          missing.push(`${rotor.label} must be ${reqDir > 0 ? 'CW' : 'CCW'}`);
+        }
+      }
+
+      // Check required slotted tokens
+      const slottedCount = WorldLayout.tokens.filter((t) => t.slotted).length;
+      if (slottedCount < puzzle.requiredTokens) {
+        missing.push(`${puzzle.requiredTokens - slottedCount} more token(s) to slot`);
+      }
+
+      if (missing.length > 0) {
+        this.showToast(`Incomplete — ${missing.join(', ')}`, 'warn');
+        return;
+      }
+
+      // Puzzle solved! Advance stage & update sea fog intensity
+      if (this.state.puzzleIndex < PuzzleDefinitions.length - 1) {
+        this.state.puzzleIndex += 1;
+        const next = PuzzleDefinitions[this.state.puzzleIndex];
+        this.state.fogLevel = next.fogLevel;
+        this.showToast(`Solved! Next: ${next.name} (${next.hint})`, 'success');
+      } else {
+        this.state.allSolved = true;
+        this.showToast('Full Fresnel Resonance achieved! All puzzles solved!', 'success');
+      }
+    }
+
     _updateHUD() {
       let deg = Math.round(((this.state.beamAngle * 180) / Math.PI) % 360);
       if (deg < 0) deg += 360;
@@ -2508,6 +2617,12 @@
         this.player.animState.charAt(0).toUpperCase() + this.player.animState.slice(1);
       const activeCount = WorldLayout.switches.filter((s) => s.active).length;
       const allActive = activeCount === WorldLayout.switches.length;
+      if (this.ui.hudPuzzle) {
+        this.ui.hudPuzzle.textContent = this.state.allSolved
+          ? 'Done!'
+          : `${this.state.puzzleIndex + 1}/${PuzzleDefinitions.length}`;
+        this.ui.hudPuzzle.style.color = this.state.allSolved ? '#6effd2' : '#ffcf56';
+      }
       if (this.ui.hudSwitches) {
         this.ui.hudSwitches.textContent = `${activeCount}/${WorldLayout.switches.length}`;
       }

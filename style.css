@@ -203,6 +203,40 @@ kbd {
   color: var(--accent-amber);
 }
 
+.puzzle-toast {
+  position: absolute;
+  top: 4.4rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  padding: 0.5rem 1.15rem;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(11, 27, 43, 0.92);
+  border: 1px solid var(--border-brass);
+  color: var(--text-primary);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 15;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.puzzle-toast.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.puzzle-toast.success {
+  border-color: #6effd2;
+  color: #9effdf;
+}
+
+.puzzle-toast.warn {
+  border-color: #c95844;
+  color: #ffb8a8;
+}
+
 /* Overlay Modal */
 .overlay {
   position: absolute;
