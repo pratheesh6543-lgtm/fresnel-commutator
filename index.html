@@ -10,6 +10,8 @@
 <body>
   <div id="game-shell">
     <canvas id="game-canvas" aria-label="Fresnel Commutator game canvas"></canvas>
+    <div class="atmosphere-mist" aria-hidden="true"></div>
+    <div class="atmosphere-grain" aria-hidden="true"></div>
 
     <!-- Minimal top HUD -->
     <header class="hud hud-top" aria-live="polite">
@@ -36,8 +38,8 @@
     <!-- Bottom control hint bar -->
     <footer class="hud hud-bottom">
       <div class="control-hints">
-        <span><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Rotate Beam</span>
-        <span><kbd>Mouse</kbd> Aim</span>
+        <span><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Scroll Coast</span>
+        <span><kbd>Mouse</kbd> Aim Beam</span>
         <span><kbd>Space</kbd> Toggle Sweep</span>
         <span><kbd>P</kbd> Pause</span>
       </div>

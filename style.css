@@ -45,6 +45,36 @@ body {
   cursor: crosshair;
 }
 
+/* CSS Atmospheric Effects */
+.atmosphere-mist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    linear-gradient(
+      to top,
+      rgba(12, 34, 48, 0.34) 0%,
+      rgba(26, 62, 82, 0.08) 28%,
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 70% 45% at 50% 66%,
+      rgba(90, 150, 175, 0.09),
+      transparent 75%
+    );
+}
+
+.atmosphere-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.035;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.8) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+
 /* HUD Layers */
 .hud {
   position: absolute;
