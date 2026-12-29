@@ -156,7 +156,7 @@
 
     _bindEvents() {
       window.addEventListener('keydown', (e) => {
-        if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(e.code)) {
           e.preventDefault();
         }
         this.keys.add(e.code);
@@ -164,7 +164,7 @@
         if (e.code === 'KeyP' && typeof this.callbacks.onTogglePause === 'function') {
           this.callbacks.onTogglePause();
         }
-        if (e.code === 'Space' && typeof this.callbacks.onToggleSweep === 'function') {
+        if (e.code === 'KeyE' && typeof this.callbacks.onToggleSweep === 'function') {
           this.callbacks.onToggleSweep();
         }
       });
@@ -204,6 +204,322 @@
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dir -= 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dir += 1;
       return dir;
+    }
+
+    isJumpPressed() {
+      return this.keys.has('Space') || this.keys.has('KeyW') || this.keys.has('ArrowUp');
+    }
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /* Player Character (Lighthouse Keeper)                                       */
+  /* -------------------------------------------------------------------------- */
+  class Player {
+    constructor(spawnX, spawnGroundOffset) {
+      // Logical dimensions
+      this.width = 28;
+      this.height = 52;
+
+      // World-space position (y is relative to horizonY so it adapts on resize)
+      this.spawnX = spawnX;
+      this.spawnGroundOffset = spawnGroundOffset;
+      this.x = spawnX;
+      this.y = spawnGroundOffset - this.height; // top of bounding box, relative to horizonY
+
+      // Physics
+      this.vx = 0;
+      this.vy = 0;
+      this.moveSpeed = 240;
+      this.accel = 1650;
+      this.friction = 1450;
+      this.gravity = 1280;
+      this.jumpVelocity = -505;
+      this.onGround = true;
+
+      // Facing & animation status
+      this.facing = 1; // 1 = right, -1 = left
+      this.animState = 'idle'; // 'idle' | 'walk' | 'jump' | 'fall'
+      this.animTime = 0;
+      this.squashX = 1;
+      this.squashY = 1;
+    }
+
+    reset() {
+      this.x = this.spawnX;
+      this.y = this.spawnGroundOffset - this.height;
+      this.vx = 0;
+      this.vy = 0;
+      this.onGround = true;
+      this.facing = 1;
+      this.animState = 'idle';
+      this.squashX = 1;
+      this.squashY = 1;
+    }
+
+    /** Returns the highest platform or bridge surface Y offset directly beneath the player. */
+    _getSurfaceBelow(prevBottom, nextBottom) {
+      const centerX = this.x + this.width * 0.5;
+      let surface = null;
+
+      for (const plat of WorldLayout.platforms) {
+        if (centerX >= plat.x - 10 && centerX <= plat.x + plat.width + 10) {
+          const top = plat.topOffset - 2;
+          if (prevBottom <= top + 12 && nextBottom >= top) {
+            if (surface === null || top < surface) surface = top;
+          }
+        }
+      }
+
+      for (const br of WorldLayout.bridges) {
+        const minX = Math.min(br.x1, br.x2);
+        const maxX = Math.max(br.x1, br.x2);
+        if (centerX >= minX && centerX <= maxX) {
+          const t = (centerX - br.x1) / (br.x2 - br.x1);
+          const top = br.y1 + (br.y2 - br.y1) * t - 3;
+          if (prevBottom <= top + 14 && nextBottom >= top) {
+            if (surface === null || top < surface) surface = top;
+          }
+        }
+      }
+
+      return surface;
+    }
+
+    update(dt, input, worldWidth) {
+      const dir = input.getHorizontalInput();
+
+      // Horizontal acceleration & friction
+      if (dir !== 0) {
+        this.facing = dir;
+        this.vx += dir * this.accel * dt;
+        if (Math.abs(this.vx) > this.moveSpeed) {
+          this.vx = Math.sign(this.vx) * this.moveSpeed;
+        }
+      } else {
+        const decel = this.friction * dt;
+        if (Math.abs(this.vx) <= decel) {
+          this.vx = 0;
+        } else {
+          this.vx -= Math.sign(this.vx) * decel;
+        }
+      }
+
+      // Jump trigger
+      if (input.isJumpPressed() && this.onGround) {
+        this.vy = this.jumpVelocity;
+        this.onGround = false;
+        this.squashX = 0.84;
+        this.squashY = 1.18;
+      }
+
+      // Integrate motion
+      const prevBottom = this.y + this.height;
+      this.x += this.vx * dt;
+      this.x = Math.max(16, Math.min(worldWidth - this.width - 16, this.x));
+
+      this.vy += this.gravity * dt;
+      this.y += this.vy * dt;
+      const nextBottom = this.y + this.height;
+
+      // Ground & bridge collision
+      const surface = this.vy >= 0 ? this._getSurfaceBelow(prevBottom, nextBottom) : null;
+      if (surface !== null) {
+        if (!this.onGround && this.vy > 180) {
+          this.squashX = 1.16;
+          this.squashY = 0.85;
+        }
+        this.y = surface - this.height;
+        this.vy = 0;
+        this.onGround = true;
+      } else {
+        this.onGround = false;
+      }
+
+      // Respawn if fallen into the sea
+      if (this.y > 220) {
+        this.reset();
+      }
+
+      // Smoothly recover squash & stretch
+      this.squashX += (1 - this.squashX) * Math.min(1, dt * 12);
+      this.squashY += (1 - this.squashY) * Math.min(1, dt * 12);
+
+      // Update animation status
+      const nextState = !this.onGround
+        ? this.vy < 0
+          ? 'jump'
+          : 'fall'
+        : Math.abs(this.vx) > 18
+        ? 'walk'
+        : 'idle';
+
+      if (nextState !== this.animState) {
+        this.animState = nextState;
+        this.animTime = 0;
+      } else {
+        this.animTime += dt;
+      }
+    }
+
+    draw(ctx, horizonY, camX, elapsed) {
+      const screenX = this.x - camX + this.width * 0.5;
+      const feetY = horizonY + this.y + this.height;
+
+      ctx.save();
+      ctx.translate(screenX, feetY);
+
+      // Soft ground contact shadow when near a surface
+      if (this.onGround) {
+        ctx.fillStyle = 'rgba(4, 12, 20, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 14, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.scale(this.facing * this.squashX, this.squashY);
+
+      const t = this.animTime;
+      const isWalk = this.animState === 'walk';
+      const isJump = this.animState === 'jump';
+      const isFall = this.animState === 'fall';
+
+      // Pose parameters per animation state
+      const breath = this.animState === 'idle' ? Math.sin(elapsed * 2.8) * 1.3 : 0;
+      const walkBob = isWalk ? Math.abs(Math.sin(t * 10)) * 3.2 : 0;
+      const stride = isWalk ? Math.sin(t * 10) : 0;
+      const lean = isWalk ? 0.08 : isJump ? 0.06 : isFall ? -0.05 : 0;
+
+      const backLegAngle = isJump ? -0.45 : isFall ? 0.25 : stride * 0.55;
+      const frontLegAngle = isJump ? 0.55 : isFall ? -0.2 : -stride * 0.55;
+      const backArmAngle = isJump ? -0.7 : isFall ? -1.1 : -stride * 0.45;
+      const frontArmAngle = isJump ? -0.9 : isFall ? -1.25 : stride * 0.35 - 0.15;
+      const coatFlare = isJump || isFall ? 5 : isWalk ? 2 + Math.abs(stride) * 2.5 : 0;
+
+      const hipY = -17 - walkBob;
+      const torsoTopY = hipY - 19 + breath;
+
+      // Helper for drawing a booted leg
+      const drawLeg = (angle, shade) => {
+        ctx.save();
+        ctx.translate(0, hipY);
+        ctx.rotate(angle);
+        ctx.fillStyle = shade;
+        ctx.fillRect(-3.5, 0, 7, 13);
+        // Sea boot
+        ctx.fillStyle = '#1b2026';
+        ctx.fillRect(-4, 11, 10, 6);
+        ctx.restore();
+      };
+
+      // Back leg & back arm
+      drawLeg(backLegAngle, '#26323e');
+      ctx.save();
+      ctx.translate(-2, torsoTopY + 5);
+      ctx.rotate(backArmAngle);
+      ctx.fillStyle = '#c49328';
+      ctx.fillRect(-2.5, 0, 5, 13);
+      ctx.restore();
+
+      // Torso & yellow oilskin raincoat
+      ctx.save();
+      ctx.rotate(lean);
+
+      // Flowing scarf behind neck
+      const scarfWave = Math.sin(elapsed * (isWalk || !this.onGround ? 12 : 4)) * 3.5;
+      ctx.fillStyle = '#b84a39';
+      ctx.beginPath();
+      ctx.moveTo(-2, torsoTopY + 1);
+      ctx.quadraticCurveTo(-11, torsoTopY + 4 + scarfWave, -17, torsoTopY + 7 - scarfWave * 0.4);
+      ctx.lineTo(-15, torsoTopY + 11 - scarfWave * 0.4);
+      ctx.quadraticCurveTo(-9, torsoTopY + 8 + scarfWave, -1, torsoTopY + 5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Oilskin coat body
+      ctx.fillStyle = '#e0ae38';
+      ctx.beginPath();
+      ctx.moveTo(-8, torsoTopY + 1);
+      ctx.lineTo(8, torsoTopY + 1);
+      ctx.lineTo(10 + coatFlare, hipY + 7);
+      ctx.lineTo(-10 - coatFlare, hipY + 7);
+      ctx.closePath();
+      ctx.fill();
+
+      // Coat shadow fold & buttons
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(2, torsoTopY + 1);
+      ctx.lineTo(8, torsoTopY + 1);
+      ctx.lineTo(10 + coatFlare, hipY + 7);
+      ctx.lineTo(3, hipY + 7);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#5a4320';
+      ctx.fillRect(-0.5, torsoTopY + 7, 1.8, 2);
+      ctx.fillRect(-0.5, torsoTopY + 13, 1.8, 2);
+
+      // Head
+      const headY = torsoTopY - 7;
+      ctx.fillStyle = '#f0ccb0';
+      ctx.beginPath();
+      ctx.arc(0, headY, 7.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eye
+      ctx.fillStyle = '#1b2026';
+      ctx.beginPath();
+      ctx.arc(3.4, headY - 0.5, 1.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sou'wester rain hat
+      ctx.fillStyle = '#c89526';
+      ctx.beginPath();
+      ctx.moveTo(-11, headY - 3);
+      ctx.quadraticCurveTo(0, headY - 14, 10, headY - 3);
+      ctx.lineTo(11, headY - 1);
+      ctx.lineTo(-12, headY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e6b84c';
+      ctx.beginPath();
+      ctx.arc(0, headY - 5, 6.2, Math.PI, 0);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Front leg
+      drawLeg(frontLegAngle, '#324252');
+
+      // Front arm + glowing brass hand lantern
+      ctx.save();
+      ctx.translate(3, torsoTopY + 5);
+      ctx.rotate(frontArmAngle);
+      ctx.fillStyle = '#e0ae38';
+      ctx.fillRect(-2.5, 0, 5, 12);
+      ctx.fillStyle = '#f0ccb0';
+      ctx.beginPath();
+      ctx.arc(0, 13, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hand lantern
+      const lanternX = 2;
+      const lanternY = 17;
+      const glow = ctx.createRadialGradient(lanternX, lanternY, 1, lanternX, lanternY, 22);
+      glow.addColorStop(0, 'rgba(255, 224, 130, 0.72)');
+      glow.addColorStop(1, 'rgba(255, 190, 70, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(lanternX, lanternY, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#5a4320';
+      ctx.fillRect(lanternX - 3, lanternY - 4, 6, 8);
+      ctx.fillStyle = '#fff0b3';
+      ctx.fillRect(lanternX - 2, lanternY - 2, 4, 4);
+      ctx.restore();
+
+      ctx.restore();
     }
   }
 
@@ -394,7 +710,12 @@
       this._drawKeepersCottage(ctx, horizonY, camX);
       this._drawLighthouse(ctx, lamp, state.beamAngle, time);
 
-      // 9. Atmospheric Vignette
+      // 9. Main Player Character
+      if (state.player) {
+        state.player.draw(ctx, horizonY, camX, time);
+      }
+
+      // 10. Atmospheric Vignette
       this._drawVignette(ctx, w, h);
     }
 
@@ -1057,6 +1378,8 @@
       this.audio = new AudioManager();
       this.renderer = new Renderer(this.canvas, GameConfig);
 
+      this.player = new Player(480, -66);
+
       this.state = {
         mode: 'standby', // 'standby' | 'running' | 'paused'
         beamAngle: -0.14,
@@ -1064,6 +1387,7 @@
         cameraX: 0,
         cameraVelX: 0,
         elapsed: 0,
+        player: this.player,
       };
 
       this.ui = {
@@ -1073,6 +1397,7 @@
         btnStart: document.getElementById('btn-start'),
         btnPause: document.getElementById('btn-pause'),
         btnAudio: document.getElementById('btn-toggle-audio'),
+        hudAnim: document.getElementById('hud-anim'),
         hudAngle: document.getElementById('hud-angle'),
         hudPhase: document.getElementById('hud-phase'),
         hudState: document.getElementById('hud-state'),
@@ -1188,12 +1513,14 @@
         return;
       }
 
-      // Smooth side-scrolling camera movement
-      const dir = this.input.getHorizontalInput();
-      const targetVel = dir * GameConfig.world.scrollSpeed;
-      this.state.cameraVelX += (targetVel - this.state.cameraVelX) * Math.min(1, dt * 8);
+      // Update player character physics & animation
+      this.player.update(dt, this.input, GameConfig.world.width);
+
+      // Smooth side-scrolling camera following the player
+      const targetCamX = this.player.x + this.player.width * 0.5 - this.renderer.width * 0.4;
       const maxScroll = Math.max(0, GameConfig.world.width - this.renderer.width);
-      this.state.cameraX = Math.max(0, Math.min(maxScroll, this.state.cameraX + this.state.cameraVelX * dt));
+      const clampedTarget = Math.max(0, Math.min(maxScroll, targetCamX));
+      this.state.cameraX += (clampedTarget - this.state.cameraX) * Math.min(1, dt * 6);
 
       // Beam aiming or auto-sweep
       if (this.input.pointer.active) {
@@ -1215,6 +1542,9 @@
     _updateHUD() {
       let deg = Math.round(((this.state.beamAngle * 180) / Math.PI) % 360);
       if (deg < 0) deg += 360;
+      const animLabel =
+        this.player.animState.charAt(0).toUpperCase() + this.player.animState.slice(1);
+      this.ui.hudAnim.textContent = animLabel;
       this.ui.hudAngle.textContent = `${String(deg).padStart(3, '0')}°`;
       this.ui.hudPhase.textContent = this.state.autoSweep ? 'Auto' : 'Manual';
     }
