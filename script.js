@@ -176,24 +176,27 @@
   /* -------------------------------------------------------------------------- */
   const PuzzleDefinitions = [
     {
-      name: 'West Relay',
+      name: 'Level 1: Light Shore',
       fogLevel: 0,
+      windScale: 0.55,
       requiredSwitches: ['sw-1', 'sw-2', 'sw-3'],
       requiredRotorDirs: {},
       requiredTokens: 0,
       hint: 'Activate West Pier, Tower Relay & Mid Reef switches.',
     },
     {
-      name: 'Phase Sync',
+      name: 'Level 2: Stormy Lighthouse',
       fogLevel: 1,
+      windScale: 1.0,
       requiredSwitches: ['sw-1', 'sw-2', 'sw-3', 'sw-4', 'sw-5'],
       requiredRotorDirs: { 'rot-1': 1, 'rot-2': -1 },
       requiredTokens: 1,
       hint: 'All 5 switches ON, West Rotor CW, East Rotor CCW, 1 token slotted.',
     },
     {
-      name: 'Full Resonance',
+      name: 'Level 3: The Final Beacon',
       fogLevel: 2,
+      windScale: 1.45,
       requiredSwitches: ['sw-1', 'sw-2', 'sw-3', 'sw-4', 'sw-5'],
       requiredRotorDirs: { 'rot-1': 1, 'rot-2': -1 },
       requiredTokens: 3,
@@ -2371,13 +2374,15 @@
         Math.min(0.95, baseFog + Math.sin(this.state.elapsed * 0.28) * 0.08)
       );
 
-      // Periodic dynamic coastal wind gusts
+      // Periodic dynamic coastal wind gusts (scaled by active level difficulty)
+      const currentLevel = PuzzleDefinitions[this.state.puzzleIndex];
+      const windScale = currentLevel ? currentLevel.windScale : 1.0;
       const wState = this.state.wind;
       wState.timer += dt;
       const cycle = wState.timer % 9.5;
       if (cycle < 3.6) {
         // Smooth gust swell
-        const target = Math.sin((cycle / 3.6) * Math.PI) * wState.dir;
+        const target = Math.sin((cycle / 3.6) * Math.PI) * wState.dir * windScale;
         wState.strength += (target - wState.strength) * Math.min(1, dt * 5);
         wState.active = true;
       } else {
@@ -2598,16 +2603,21 @@
         return;
       }
 
-      // Puzzle solved! Advance stage & update sea fog intensity
+      // Puzzle solved! Advance level & apply its fog/wind difficulty
       if (this.state.puzzleIndex < PuzzleDefinitions.length - 1) {
-        this.state.puzzleIndex += 1;
-        const next = PuzzleDefinitions[this.state.puzzleIndex];
-        this.state.fogLevel = next.fogLevel;
-        this.showToast(`Solved! Next: ${next.name} (${next.hint})`, 'success');
+        this.loadLevel(this.state.puzzleIndex + 1);
       } else {
         this.state.allSolved = true;
-        this.showToast('Full Fresnel Resonance achieved! All puzzles solved!', 'success');
+        this.showToast('The Final Beacon lit! All 3 levels complete!', 'success');
       }
+    }
+
+    loadLevel(index) {
+      this.state.puzzleIndex = Math.max(0, Math.min(PuzzleDefinitions.length - 1, index));
+      const lvl = PuzzleDefinitions[this.state.puzzleIndex];
+      this.state.fogLevel = lvl.fogLevel;
+      this.player.reset();
+      this.showToast(`${lvl.name} — ${lvl.hint}`, 'success');
     }
 
     _updateHUD() {
