@@ -773,8 +773,9 @@
       this._drawSeaStacks(ctx, w, horizonY, camX);
       this._drawBoats(ctx, w, horizonY, camX, time);
 
-      // 5. Rotating Fresnel Lighthouse Beam (behind hero tower, over midground)
-      this._drawFresnelBeam(ctx, lamp, w, h, state.beamAngle);
+      // 5. Rotating Fresnel Lighthouse Beam (intensity scales with energized switches)
+      const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      this._drawFresnelBeam(ctx, lamp, w, h, state.beamAngle, activeCount, state.rotorPulse);
 
       // 6. Foreground Layered Ocean Waves & Drifting Mist
       this._drawForegroundWaves(ctx, w, h, horizonY, camX, time);
@@ -789,9 +790,10 @@
       this._drawLanterns(ctx, horizonY, camX, time);
       this._drawSwitches(ctx, horizonY, camX, state.nearbySwitchId, time);
 
-      // 8. Hero Coastal Lighthouse & Keeper's Cottage
+      // 8. Hero Coastal Lighthouse, Keeper's Cottage & Central Prism Commutator Assembly
       this._drawKeepersCottage(ctx, horizonY, camX);
       this._drawLighthouse(ctx, lamp, state.beamAngle, time);
+      this._drawBeaconPrismCommutator(ctx, lamp, state, time);
 
       // 9. Main Player Character
       if (state.player) {
@@ -1056,10 +1058,12 @@
       ctx.restore();
     }
 
-    _drawFresnelBeam(ctx, lamp, w, h, angle) {
+    _drawFresnelBeam(ctx, lamp, w, h, angle, activeCount = 0, rotorPulse = 0) {
       const p = this.config.palette;
-      const reach = Math.hypot(w, h) * 1.2;
-      const spread = this.config.beam.spread;
+      const powerRatio = activeCount / WorldLayout.switches.length;
+      const boost = 0.55 + powerRatio * 0.65 + rotorPulse * 0.35;
+      const reach = Math.hypot(w, h) * (0.95 + powerRatio * 0.32);
+      const spread = this.config.beam.spread * (0.88 + powerRatio * 0.25);
       const angles = [angle, angle + Math.PI];
 
       ctx.save();
@@ -1067,7 +1071,7 @@
 
       for (let i = 0; i < angles.length; i++) {
         const a = angles[i];
-        const intensity = i === 0 ? 1 : 0.42;
+        const intensity = (i === 0 ? 1 : 0.42) * Math.min(1.25, boost);
         const grad = ctx.createRadialGradient(lamp.x, lamp.y, 10, lamp.x, lamp.y, reach);
         grad.addColorStop(0, i === 0 ? p.beamCore : 'rgba(255, 224, 150, 0.28)');
         grad.addColorStop(0.28, i === 0 ? p.beamMid : 'rgba(255, 190, 90, 0.12)');
@@ -1082,14 +1086,20 @@
         ctx.fill();
       }
 
-      const halo = ctx.createRadialGradient(lamp.x, lamp.y, 4, lamp.x, lamp.y, 96);
-      halo.addColorStop(0, 'rgba(255, 244, 196, 0.85)');
-      halo.addColorStop(0.35, 'rgba(255, 198, 86, 0.28)');
+      const haloRadius = 82 + powerRatio * 34 + rotorPulse * 28;
+      const halo = ctx.createRadialGradient(lamp.x, lamp.y, 4, lamp.x, lamp.y, haloRadius);
+      halo.addColorStop(0, `rgba(255, 244, 196, ${Math.min(1, 0.72 + powerRatio * 0.28)})`);
+      halo.addColorStop(
+        0.35,
+        powerRatio === 1
+          ? 'rgba(110, 255, 210, 0.32)'
+          : 'rgba(255, 198, 86, 0.28)'
+      );
       halo.addColorStop(1, 'rgba(255, 198, 86, 0)');
       ctx.globalAlpha = 1;
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(lamp.x, lamp.y, 96, 0, Math.PI * 2);
+      ctx.arc(lamp.x, lamp.y, haloRadius, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -1655,6 +1665,120 @@
       ctx.stroke();
     }
 
+    _drawBeaconPrismCommutator(ctx, lamp, state, time) {
+      const { x, y } = lamp;
+      if (x < -120 || x > this.width + 120) return;
+
+      const switches = WorldLayout.switches;
+      const activeCount = switches.filter((s) => s.active).length;
+      const allComplete = activeCount === switches.length;
+      const rotorAngle = state.beamAngle + time * (0.25 + activeCount * 0.18);
+      const pulse = state.rotorPulse || 0;
+      const ringRadius = 30;
+
+      ctx.save();
+      ctx.translate(x, y + 2);
+
+      // Outer brass commutator stator ring
+      ctx.strokeStyle = 'rgba(216, 166, 78, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating inner rotor segments
+      ctx.save();
+      ctx.rotate(rotorAngle);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.strokeStyle = allComplete
+          ? 'rgba(110, 255, 210, 0.85)'
+          : activeCount > 0
+          ? 'rgba(255, 207, 86, 0.72)'
+          : 'rgba(158, 179, 196, 0.35)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringRadius - 6, a + 0.18, a + Math.PI / 2 - 0.18);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Radial electrical terminals (one per switch) & light transmission rays into prism
+      for (let i = 0; i < switches.length; i++) {
+        const sw = switches[i];
+        const angle = -Math.PI / 2 + (i / switches.length) * Math.PI * 2;
+        const tx = Math.cos(angle) * ringRadius;
+        const ty = Math.sin(angle) * ringRadius;
+
+        if (sw.active) {
+          // Transmitted light ray from energized terminal into prism center
+          ctx.strokeStyle = allComplete
+            ? `rgba(110, 255, 210, ${0.55 + pulse * 0.4})`
+            : `rgba(255, 224, 130, ${0.5 + pulse * 0.4})`;
+          ctx.lineWidth = 1.6 + pulse * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(0, 0);
+          ctx.stroke();
+        }
+
+        // Terminal contact node
+        ctx.fillStyle = sw.active
+          ? allComplete
+            ? '#6effd2'
+            : '#ffcf56'
+          : '#c95844';
+        ctx.beginPath();
+        ctx.arc(tx, ty, sw.active ? 3.5 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Central faceted Fresnel glass prism diamond
+      const prismSize = 11 + pulse * 2.5;
+      ctx.save();
+      ctx.rotate(rotorAngle * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(0, -prismSize);
+      ctx.lineTo(prismSize * 0.78, 0);
+      ctx.lineTo(0, prismSize);
+      ctx.lineTo(-prismSize * 0.78, 0);
+      ctx.closePath();
+      ctx.fillStyle = allComplete
+        ? 'rgba(158, 255, 232, 0.85)'
+        : activeCount > 0
+        ? 'rgba(255, 240, 179, 0.82)'
+        : 'rgba(170, 200, 220, 0.42)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = activeCount > 0 ? 0.9 : 0.4;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+
+      // Interactive rotor prompt when player stands near the lighthouse base
+      if (state.nearLighthouse && activeCount > 0) {
+        const label = '[E] Pulse Rotor';
+        const floatY = lamp.baseY - 76 + Math.sin(time * 4.5) * 3;
+        ctx.save();
+        ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+        const pillW = ctx.measureText(label).width + 16;
+        ctx.fillStyle = 'rgba(11, 27, 43, 0.9)';
+        ctx.strokeStyle = allComplete ? '#6effd2' : '#ffcf56';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(x - pillW / 2, floatY - 11, pillW, 22, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = allComplete ? '#9effdf' : '#ffe394';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x, floatY + 0.5);
+        ctx.restore();
+      }
+    }
+
     _drawVignette(ctx, w, h) {
       const grad = ctx.createRadialGradient(
         w * 0.5,
@@ -1693,6 +1817,8 @@
         elapsed: 0,
         player: this.player,
         nearbySwitchId: null,
+        nearLighthouse: false,
+        rotorPulse: 0,
       };
 
       this.ui = {
@@ -1756,10 +1882,15 @@
       this.input.callbacks.onToggleSweep = () => {
         if (this.state.mode !== 'running') return;
 
-        // Prioritize toggling a nearby electrical switch; otherwise toggle beam sweep
+        // Prioritize toggling a nearby electrical switch
         const nearby = this._findNearbySwitch();
         if (nearby) {
           nearby.active = !nearby.active;
+          return;
+        }
+        // If near the lighthouse base with active switches, pulse the commutator rotor
+        if (this.state.nearLighthouse && WorldLayout.switches.some((s) => s.active)) {
+          this.state.rotorPulse = 1.0;
           return;
         }
         this.state.autoSweep = !this.state.autoSweep;
@@ -1829,9 +1960,19 @@
       // Update player character physics & animation
       this.player.update(dt, this.input, GameConfig.world.width);
 
-      // Update nearby interactive electrical switch detection
+      // Update nearby interactive electrical switch & lighthouse rotor detection
       const nearby = this._findNearbySwitch();
       this.state.nearbySwitchId = nearby ? nearby.id : null;
+
+      const px = this.player.x + this.player.width * 0.5;
+      const py = this.player.y + this.player.height;
+      this.state.nearLighthouse =
+        Math.hypot(px - GameConfig.world.lighthouseX, py - -64) <= 78;
+
+      // Smoothly decay rotor pulse burst
+      if (this.state.rotorPulse > 0) {
+        this.state.rotorPulse = Math.max(0, this.state.rotorPulse - dt * 1.4);
+      }
 
       // Smooth side-scrolling camera following the player
       const targetCamX = this.player.x + this.player.width * 0.5 - this.renderer.width * 0.4;
