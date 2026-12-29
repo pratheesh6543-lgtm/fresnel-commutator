@@ -234,9 +234,18 @@
       this.airAccel = 1150;
       this.friction = 1550;
       this.airDrag = 280;
-      this.gravity = 1280;
-      this.jumpVelocity = -505;
+      this.gravity = 1320;
+      this.fallGravityMult = 1.25;
+      this.maxFallSpeed = 860;
+      this.jumpVelocity = -515;
       this.onGround = true;
+
+      // Jump feel & anti-infinite-jump guards
+      this.coyoteTime = 0.1;
+      this.coyoteTimer = 0;
+      this.jumpBufferTime = 0.1;
+      this.jumpBufferTimer = 0;
+      this.jumpWasPressed = false;
 
       // Facing & animation status
       this.facing = 1; // 1 = right, -1 = left
@@ -309,12 +318,36 @@
         }
       }
 
-      // Jump trigger
-      if (input.isJumpPressed() && this.onGround) {
+      // Jump input handling (fresh-press only to prevent unlimited/auto jumping)
+      const jumpPressed = input.isJumpPressed();
+      const jumpJustPressed = jumpPressed && !this.jumpWasPressed;
+      this.jumpWasPressed = jumpPressed;
+
+      if (jumpJustPressed) {
+        this.jumpBufferTimer = this.jumpBufferTime;
+      } else {
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      }
+
+      if (this.onGround) {
+        this.coyoteTimer = this.coyoteTime;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      // Execute jump only when buffered and grounded (or within coyote grace window)
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
         this.vy = this.jumpVelocity;
         this.onGround = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
         this.squashX = 0.84;
         this.squashY = 1.18;
+      }
+
+      // Variable jump height when releasing jump early while rising
+      if (!jumpPressed && this.vy < -180) {
+        this.vy *= 0.88;
       }
 
       // Integrate motion & enforce game world boundaries
@@ -331,7 +364,9 @@
         if (this.vx > 0) this.vx = 0;
       }
 
-      this.vy += this.gravity * dt;
+      // Gravity (slightly stronger on descent for crisp platformer feel) & terminal velocity
+      const grav = this.vy > 0 ? this.gravity * this.fallGravityMult : this.gravity;
+      this.vy = Math.min(this.maxFallSpeed, this.vy + grav * dt);
       this.y += this.vy * dt;
       const nextBottom = this.y + this.height;
 
