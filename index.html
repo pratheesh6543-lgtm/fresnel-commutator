@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fresnel Commutator</title>
+  <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Fresnel Commutator game canvas"></canvas>
+
+    <!-- Minimal top HUD -->
+    <header class="hud hud-top" aria-live="polite">
+      <div class="hud-brand">
+        <span class="beacon-dot" aria-hidden="true"></span>
+        <span class="brand-title">Fresnel Commutator</span>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Azimuth</span>
+          <span id="hud-angle" class="stat-value">000°</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Phase</span>
+          <span id="hud-phase" class="stat-value">I</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">State</span>
+          <span id="hud-state" class="stat-value">Standby</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bottom control hint bar -->
+    <footer class="hud hud-bottom">
+      <div class="control-hints">
+        <span><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Rotate Beam</span>
+        <span><kbd>Mouse</kbd> Aim</span>
+        <span><kbd>Space</kbd> Toggle Sweep</span>
+        <span><kbd>P</kbd> Pause</span>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-toggle-audio" class="btn-icon" type="button" title="Toggle Sound" aria-pressed="false">
+          Sound: Off
+        </button>
+        <button id="btn-pause" class="btn-icon" type="button">
+          Pause
+        </button>
+      </div>
+    </footer>
+
+    <!-- Start / Pause Overlay -->
+    <div id="overlay" class="overlay visible" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+      <div class="overlay-card">
+        <p class="eyebrow">Coastal Lighthouse Station</p>
+        <h1 id="overlay-title">Fresnel Commutator</h1>
+        <p id="overlay-desc" class="overlay-desc">
+          Guide the rotating Fresnel beam across the night harbor. Core engine, canvas renderer, and coastal atmosphere are initialized and ready.
+        </p>
+        <button id="btn-start" class="btn-primary" type="button">
+          Ignite Beacon
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

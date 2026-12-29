@@ -1,0 +1,17 @@
+{
+  "title": "Fresnel Commutator",
+  "version": "0.1.0",
+  "theme": "coastal-lighthouse",
+  "palette": {
+    "skyTop": "#06101c",
+    "skyBottom": "#132d42",
+    "horizonGlow": "#214b63",
+    "seaDeep": "#0a2030",
+    "seaCrest": "#2e647d",
+    "beamCore": "#fff4cc",
+    "beamGlow": "#ffbe4f",
+    "towerLight": "#ece6d8",
+    "towerStripe": "#b84a39",
+    "cliff": "#18242e"
+  }
+}
