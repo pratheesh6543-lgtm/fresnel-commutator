@@ -56,6 +56,14 @@
       gullCount: 6,
       waveLayers: 5,
     },
+    fog: {
+      defaultLevel: 0,
+      levels: [
+        { name: 'Clear Harbor', intensity: 0.25 },
+        { name: 'Drifting Mist', intensity: 0.52 },
+        { name: 'Dense Squall', intensity: 0.78 },
+      ],
+    },
   };
 
   /* -------------------------------------------------------------------------- */
@@ -111,6 +119,18 @@
       { x: 1050, minX: 970, maxX: 1215, yOffset: -26, w: 18, h: 16, vx: 0, kind: 'crate' },
       { x: 1460, minX: 1390, maxX: 1695, yOffset: -48, w: 16, h: 18, vx: 0, kind: 'barrel' },
       { x: 2390, minX: 2305, maxX: 2770, yOffset: -54, w: 18, h: 16, vx: 0, kind: 'crate' },
+    ],
+    // Lightweight electrical tokens (affected by gravity, platforms & wind gusts)
+    tokens: [
+      { id: 'tok-1', x: 520, yOffset: -90, spawnX: 520, spawnY: -90, vx: 0, vy: 0, radius: 10, onGround: false, carried: false, slotted: false },
+      { id: 'tok-2', x: 1120, yOffset: -60, spawnX: 1120, spawnY: -60, vx: 0, vy: 0, radius: 10, onGround: false, carried: false, slotted: false },
+      { id: 'tok-3', x: 1960, yOffset: -140, spawnX: 1960, spawnY: -140, vx: 0, vy: 0, radius: 10, onGround: false, carried: false, slotted: false },
+    ],
+    // Electrical sockets that accept lightweight tokens to boost the circuit
+    sockets: [
+      { id: 'soc-1', x: 390, yOffset: -64, radius: 16, filledBy: null },
+      { id: 'soc-2', x: 1590, yOffset: -48, radius: 16, filledBy: null },
+      { id: 'soc-3', x: 2560, yOffset: -54, radius: 16, filledBy: null },
     ],
     // Harbor lanterns perched along platforms
     lanterns: [
@@ -203,6 +223,9 @@
         }
         if (e.code === 'KeyR' && typeof this.callbacks.onReverseRotor === 'function') {
           this.callbacks.onReverseRotor();
+        }
+        if (e.code === 'KeyF' && typeof this.callbacks.onInteractToken === 'function') {
+          this.callbacks.onInteractToken();
         }
       });
 
@@ -792,9 +815,10 @@
       // 5. Rotating Fresnel Lighthouse Beam (behind hero tower, over midground)
       this._drawFresnelBeam(ctx, lamp, w, h, state.beamAngle);
 
-      // 6. Foreground Layered Ocean Waves & Drifting Mist
+      // 6. Foreground Layered Ocean Waves, Drifting Mist & Configurable Sea Fog
       this._drawForegroundWaves(ctx, w, h, horizonY, camX, time);
       this._drawMist(ctx, w, h, camX, time);
+      this._drawSeaFogLayers(ctx, w, h, horizonY, camX, state.fogIntensity, time);
 
       // 7. Side-Scrolling Platformer Terrain & Electrical Circuit Pathways
       this._drawElectricalConnections(ctx, horizonY, camX, lamp, time);
@@ -810,8 +834,10 @@
       this._drawKeepersCottage(ctx, horizonY, camX);
       this._drawLighthouse(ctx, lamp, state.beamAngle, time);
 
-      // 9. Main Player Character & Lightweight Coastal Props
+      // 9. Main Player Character, Coastal Props, Sockets & Lightweight Tokens
       this._drawProps(ctx, horizonY, camX);
+      this._drawSockets(ctx, horizonY, camX, time);
+      this._drawTokens(ctx, horizonY, camX, state.nearbyTokenId, time);
       if (state.player) {
         state.player.draw(ctx, horizonY, camX, time);
       }
@@ -1172,6 +1198,39 @@
         ctx.lineWidth = l === 0 ? 1.2 : 1.8;
         ctx.stroke();
       }
+    }
+
+    _drawSeaFogLayers(ctx, w, h, horizonY, camX, fogIntensity = 0.25, time) {
+      const intensity = Math.max(0, Math.min(1, fogIntensity));
+      if (intensity <= 0.01) return;
+
+      ctx.save();
+
+      // Atmospheric horizon visibility veil (fades distant scenery while keeping foreground crisp)
+      const veil = ctx.createLinearGradient(0, horizonY - 120, 0, h);
+      veil.addColorStop(0, `rgba(140, 178, 194, ${intensity * 0.08})`);
+      veil.addColorStop(0.55, `rgba(128, 168, 186, ${intensity * 0.22})`);
+      veil.addColorStop(1, `rgba(74, 118, 138, ${intensity * 0.16})`);
+      ctx.fillStyle = veil;
+      ctx.fillRect(0, horizonY - 120, w, h - horizonY + 120);
+
+      // Rolling layered sea fog banks
+      const bands = 4;
+      for (let b = 0; b < bands; b++) {
+        const y = horizonY - 18 + b * 46;
+        const speed = 14 + b * 9;
+        const drift = (time * speed - camX * (0.28 + b * 0.1)) % 360;
+        const alpha = (0.06 + b * 0.025) * intensity;
+
+        ctx.fillStyle = `rgba(182, 214, 226, ${alpha})`;
+        for (let x = -360 + drift; x < w + 360; x += 360) {
+          ctx.beginPath();
+          ctx.ellipse(x, y, 220, 38 + b * 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
     }
 
     _drawMist(ctx, w, h, camX, time) {
@@ -1926,6 +1985,88 @@
       ctx.restore();
     }
 
+    _drawSockets(ctx, horizonY, camX, time) {
+      ctx.save();
+      for (const soc of WorldLayout.sockets) {
+        const x = soc.x - camX;
+        const y = horizonY + soc.yOffset;
+        if (x < -60 || x > this.width + 60) continue;
+
+        const filled = Boolean(soc.filledBy);
+        const pulse = 0.75 + 0.25 * Math.sin(time * 4 + soc.x);
+
+        // Soft glowing socket ring
+        ctx.fillStyle = filled ? `rgba(110, 255, 210, ${0.22 * pulse})` : 'rgba(255, 207, 86, 0.1)';
+        ctx.beginPath();
+        ctx.arc(x, y - 10, soc.radius + 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Brass pedestal receptacle
+        ctx.fillStyle = '#1e2c3a';
+        ctx.fillRect(x - 14, y - 8, 28, 8);
+        ctx.strokeStyle = filled ? '#6effd2' : 'rgba(255, 207, 86, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y - 12, 12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawTokens(ctx, horizonY, camX, nearbyTokenId, time) {
+      ctx.save();
+      for (const tok of WorldLayout.tokens) {
+        const x = tok.x - camX;
+        const y = horizonY + tok.yOffset;
+        if (x < -60 || x > this.width + 60) continue;
+
+        const isNearby = tok.id === nearbyTokenId && !tok.carried;
+        const pulse = 0.8 + 0.2 * Math.sin(time * 5 + tok.x);
+
+        // Ambient glow
+        const g = ctx.createRadialGradient(x, y, 2, x, y, 24);
+        g.addColorStop(0, tok.slotted ? 'rgba(110, 255, 210, 0.85)' : 'rgba(255, 214, 112, 0.75)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, 24 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer brass ring
+        ctx.fillStyle = '#d8a64e';
+        ctx.beginPath();
+        ctx.arc(x, y, tok.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Luminous electrical core
+        ctx.fillStyle = tok.slotted ? '#6effd2' : '#fff3c4';
+        ctx.beginPath();
+        ctx.arc(x, y, tok.radius * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pickup prompt
+        if (isNearby) {
+          const floatY = y - 28 + Math.sin(time * 5) * 2.5;
+          const label = '[F] Pick Up';
+          ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+          const pillW = ctx.measureText(label).width + 14;
+          ctx.fillStyle = 'rgba(11, 27, 43, 0.9)';
+          ctx.strokeStyle = '#ffcf56';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(x - pillW / 2, floatY - 10, pillW, 20, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffe394';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x, floatY + 0.5);
+        }
+      }
+      ctx.restore();
+    }
+
     _drawWindGusts(ctx, w, h, wind, time) {
       if (!wind || Math.abs(wind.strength) < 0.08) return;
       const intensity = Math.abs(wind.strength);
@@ -1991,7 +2132,11 @@
         player: this.player,
         nearbySwitchId: null,
         nearbyRotorId: null,
+        nearbyTokenId: null,
+        carriedToken: null,
         wind: { strength: 0, timer: 0, active: false, dir: 1 },
+        fogLevel: GameConfig.fog.defaultLevel,
+        fogIntensity: GameConfig.fog.levels[GameConfig.fog.defaultLevel].intensity,
       };
 
       this.ui = {
@@ -2004,6 +2149,7 @@
         hudSwitches: document.getElementById('hud-switches'),
         hudCircuit: document.getElementById('hud-circuit'),
         hudWind: document.getElementById('hud-wind'),
+        hudTokens: document.getElementById('hud-tokens'),
         hudAnim: document.getElementById('hud-anim'),
         hudAngle: document.getElementById('hud-angle'),
         hudPhase: document.getElementById('hud-phase'),
@@ -2072,6 +2218,29 @@
           nearbyRotor.dir *= -1;
         }
       };
+
+      this.input.callbacks.onInteractToken = () => {
+        if (this.state.mode !== 'running') return;
+        if (this.state.carriedToken) {
+          // Drop/toss carried token
+          const tok = this.state.carriedToken;
+          tok.carried = false;
+          tok.vx = this.player.facing * 130;
+          tok.vy = -190;
+          this.state.carriedToken = null;
+          return;
+        }
+        const nearbyTok = this._findNearbyToken();
+        if (nearbyTok) {
+          // Free any socket it was previously inside
+          for (const soc of WorldLayout.sockets) {
+            if (soc.filledBy === nearbyTok.id) soc.filledBy = null;
+          }
+          nearbyTok.slotted = false;
+          nearbyTok.carried = true;
+          this.state.carriedToken = nearbyTok;
+        }
+      };
     }
 
     setMode(nextMode) {
@@ -2137,11 +2306,20 @@
       // Update player character physics & animation
       this.player.update(dt, this.input, GameConfig.world.width);
 
-      // Update nearby interactive electrical switch & rotor detection
+      // Update nearby interactive electrical switch, rotor & token detection
       const nearby = this._findNearbySwitch();
       this.state.nearbySwitchId = nearby ? nearby.id : null;
       const nearbyRotor = this._findNearbyRotor();
       this.state.nearbyRotorId = nearbyRotor ? nearbyRotor.id : null;
+      const nearbyTok = this._findNearbyToken();
+      this.state.nearbyTokenId = nearbyTok ? nearbyTok.id : null;
+
+      // Subtle dynamic sea fog breathing around the configured level intensity
+      const baseFog = GameConfig.fog.levels[this.state.fogLevel]?.intensity ?? 0.25;
+      this.state.fogIntensity = Math.max(
+        0.05,
+        Math.min(0.95, baseFog + Math.sin(this.state.elapsed * 0.28) * 0.08)
+      );
 
       // Periodic dynamic coastal wind gusts
       const wState = this.state.wind;
@@ -2171,6 +2349,75 @@
         } else if (prop.x > prop.maxX) {
           prop.x = prop.maxX;
           prop.vx = 0;
+        }
+      }
+
+      // Update lightweight electrical tokens (gravity, wind push, platforms & sockets)
+      for (const tok of WorldLayout.tokens) {
+        if (tok.carried) {
+          tok.x = this.player.x + this.player.width * 0.5 + this.player.facing * 12;
+          tok.yOffset = this.player.y - 10 + Math.sin(this.state.elapsed * 5) * 3;
+          tok.vx = 0;
+          tok.vy = 0;
+          continue;
+        }
+        if (tok.slotted) continue;
+
+        const prevBottom = tok.yOffset + tok.radius;
+        tok.vx += wState.strength * 155 * dt;
+        tok.vx *= Math.pow(0.45, dt);
+        tok.x = Math.max(16, Math.min(GameConfig.world.width - 16, tok.x + tok.vx * dt));
+
+        tok.vy = Math.min(720, tok.vy + 980 * dt);
+        tok.yOffset += tok.vy * dt;
+        const nextBottom = tok.yOffset + tok.radius;
+
+        // Platform & ledge collision for token
+        let surface = null;
+        for (const plat of WorldLayout.platforms) {
+          if (tok.x >= plat.x && tok.x <= plat.x + plat.width) {
+            const top = plat.topOffset - 2;
+            if (prevBottom <= top + 12 && nextBottom >= top) {
+              if (surface === null || top < surface) surface = top;
+            }
+          }
+        }
+        for (const ledge of WorldLayout.ledges) {
+          if (tok.x >= ledge.x && tok.x <= ledge.x + ledge.width) {
+            const top = ledge.topOffset;
+            if (prevBottom <= top + 10 && nextBottom >= top) {
+              if (surface === null || top < surface) surface = top;
+            }
+          }
+        }
+
+        if (surface !== null && tok.vy >= 0) {
+          tok.yOffset = surface - tok.radius;
+          tok.vy = 0;
+          tok.onGround = true;
+        } else {
+          tok.onGround = false;
+        }
+
+        // Respawn if blown into the ocean
+        if (tok.yOffset > 210) {
+          tok.x = tok.spawnX;
+          tok.yOffset = tok.spawnY;
+          tok.vx = 0;
+          tok.vy = 0;
+        }
+
+        // Snap into nearby empty electrical socket
+        for (const soc of WorldLayout.sockets) {
+          if (!soc.filledBy && Math.hypot(tok.x - soc.x, tok.yOffset - (soc.yOffset - 12)) < 24) {
+            soc.filledBy = tok.id;
+            tok.x = soc.x;
+            tok.yOffset = soc.yOffset - 12;
+            tok.vx = 0;
+            tok.vy = 0;
+            tok.slotted = true;
+            break;
+          }
         }
       }
 
@@ -2237,6 +2484,23 @@
       return closest;
     }
 
+    _findNearbyToken() {
+      const px = this.player.x + this.player.width * 0.5;
+      const py = this.player.y + this.player.height * 0.5;
+      let closest = null;
+      let bestDist = 56;
+
+      for (const tok of WorldLayout.tokens) {
+        if (tok.carried) continue;
+        const dist = Math.hypot(px - tok.x, py - tok.yOffset);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          closest = tok;
+        }
+      }
+      return closest;
+    }
+
     _updateHUD() {
       let deg = Math.round(((this.state.beamAngle * 180) / Math.PI) % 360);
       if (deg < 0) deg += 360;
@@ -2246,6 +2510,12 @@
       const allActive = activeCount === WorldLayout.switches.length;
       if (this.ui.hudSwitches) {
         this.ui.hudSwitches.textContent = `${activeCount}/${WorldLayout.switches.length}`;
+      }
+      if (this.ui.hudTokens) {
+        const slottedCount = WorldLayout.tokens.filter((t) => t.slotted).length;
+        this.ui.hudTokens.textContent = `${slottedCount}/${WorldLayout.tokens.length}`;
+        this.ui.hudTokens.style.color =
+          slottedCount === WorldLayout.tokens.length ? '#6effd2' : '#ffcf56';
       }
       if (this.ui.hudWind) {
         const s = this.state.wind.strength;
