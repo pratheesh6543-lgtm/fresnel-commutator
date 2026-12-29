@@ -78,6 +78,19 @@
       { x1: 1712, y1: -42, x2: 1868, y2: -16 },
       { x1: 2152, y1: -16, x2: 2298, y2: -48 },
     ],
+    // Elevated coastal platforms / stone ledges at different heights (jumpable one-way)
+    ledges: [
+      { x: 165, width: 110, topOffset: -102, height: 14 },
+      { x: 640, width: 120, topOffset: -138, height: 14 },
+      { x: 840, width: 96, topOffset: -110, height: 14 },
+      { x: 1030, width: 128, topOffset: -108, height: 14 },
+      { x: 1220, width: 112, topOffset: -156, height: 14 },
+      { x: 1490, width: 136, topOffset: -128, height: 14 },
+      { x: 1740, width: 104, topOffset: -98, height: 14 },
+      { x: 1940, width: 124, topOffset: -114, height: 14 },
+      { x: 2130, width: 112, topOffset: -152, height: 14 },
+      { x: 2420, width: 140, topOffset: -134, height: 14 },
+    ],
     // Harbor lanterns perched along platforms
     lanterns: [
       { x: 210, yOffset: -18 },
@@ -267,25 +280,35 @@
       this.squashY = 1;
     }
 
-    /** Returns the highest platform or bridge surface Y offset directly beneath the player. */
+    /** Returns the highest platform, ledge, or bridge surface Y offset beneath the player's feet. */
     _getSurfaceBelow(prevBottom, nextBottom) {
+      const leftX = this.x + 4;
+      const rightX = this.x + this.width - 4;
       const centerX = this.x + this.width * 0.5;
       let surface = null;
 
-      for (const plat of WorldLayout.platforms) {
-        if (centerX >= plat.x - 10 && centerX <= plat.x + plat.width + 10) {
-          const top = plat.topOffset - 2;
-          if (prevBottom <= top + 12 && nextBottom >= top) {
+      const checkFlat = (x, w, top, tolerance = 12) => {
+        if (rightX >= x && leftX <= x + w) {
+          if (prevBottom <= top + tolerance && nextBottom >= top) {
             if (surface === null || top < surface) surface = top;
           }
         }
+      };
+
+      for (const plat of WorldLayout.platforms) {
+        checkFlat(plat.x, plat.width, plat.topOffset - 2, 12);
+      }
+
+      for (const ledge of WorldLayout.ledges) {
+        checkFlat(ledge.x, ledge.width, ledge.topOffset, 10);
       }
 
       for (const br of WorldLayout.bridges) {
         const minX = Math.min(br.x1, br.x2);
         const maxX = Math.max(br.x1, br.x2);
-        if (centerX >= minX && centerX <= maxX) {
-          const t = (centerX - br.x1) / (br.x2 - br.x1);
+        if (rightX >= minX && leftX <= maxX) {
+          const clampedX = Math.max(minX, Math.min(maxX, centerX));
+          const t = (clampedX - br.x1) / (br.x2 - br.x1);
           const top = br.y1 + (br.y2 - br.y1) * t - 3;
           if (prevBottom <= top + 14 && nextBottom >= top) {
             if (surface === null || top < surface) surface = top;
@@ -749,9 +772,10 @@
       this._drawForegroundWaves(ctx, w, h, horizonY, camX, time);
       this._drawMist(ctx, w, h, camX, time);
 
-      // 7. Side-Scrolling Platformer Terrain (Bridges, Cliffs, Trees, Lanterns)
+      // 7. Side-Scrolling Platformer Terrain (Bridges, Cliffs, Elevated Ledges, Trees, Lanterns)
       this._drawBridges(ctx, horizonY, camX);
       this._drawPlatforms(ctx, h, horizonY, camX);
+      this._drawLedges(ctx, horizonY, camX);
       this._drawTrees(ctx, horizonY, camX, time);
       this._drawLanterns(ctx, horizonY, camX, time);
 
@@ -1196,6 +1220,36 @@
           ctx.fillStyle = p.grassHighlight;
           ctx.fillRect(x - 2, y - 3, w + 4, 3);
         }
+      }
+      ctx.restore();
+    }
+
+    _drawLedges(ctx, horizonY, camX) {
+      const p = this.config.palette;
+      ctx.save();
+      for (const l of WorldLayout.ledges) {
+        const x = l.x - camX;
+        const y = horizonY + l.topOffset;
+        if (x + l.width < -40 || x > this.width + 40) continue;
+
+        // Subtle timber support brackets
+        ctx.fillStyle = p.woodDark;
+        ctx.fillRect(x + 12, y + l.height - 2, 6, 12);
+        ctx.fillRect(x + l.width - 18, y + l.height - 2, 6, 12);
+
+        // Elevated stone/timber ledge body
+        ctx.fillStyle = p.woodMid;
+        ctx.fillRect(x, y, l.width, l.height);
+
+        // Top mossy/timber highlight for clear landing contrast
+        ctx.fillStyle = p.woodLight;
+        ctx.fillRect(x - 2, y - 1, l.width + 4, 4);
+        ctx.fillStyle = p.grassHighlight;
+        ctx.fillRect(x + 6, y - 2, l.width - 12, 2);
+
+        // Bottom shadow trim
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.fillRect(x, y + l.height - 3, l.width, 3);
       }
       ctx.restore();
     }
