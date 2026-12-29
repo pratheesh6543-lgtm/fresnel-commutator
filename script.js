@@ -104,6 +104,14 @@
       { id: 'rot-1', label: 'West Rotor', x: 920, yOffset: -185, radius: 34, angle: 0, speed: 0.9, dir: 1 },
       { id: 'rot-2', label: 'East Rotor', x: 1810, yOffset: -175, radius: 38, angle: 1.1, speed: 1.25, dir: -1 },
     ],
+    // Lightweight movable coastal props (pushed by periodic wind gusts)
+    props: [
+      { x: 110, minX: 16, maxX: 296, yOffset: -18, w: 18, h: 16, vx: 0, kind: 'crate' },
+      { x: 560, minX: 340, maxX: 760, yOffset: -64, w: 16, h: 18, vx: 0, kind: 'barrel' },
+      { x: 1050, minX: 970, maxX: 1215, yOffset: -26, w: 18, h: 16, vx: 0, kind: 'crate' },
+      { x: 1460, minX: 1390, maxX: 1695, yOffset: -48, w: 16, h: 18, vx: 0, kind: 'barrel' },
+      { x: 2390, minX: 2305, maxX: 2770, yOffset: -54, w: 18, h: 16, vx: 0, kind: 'crate' },
+    ],
     // Harbor lanterns perched along platforms
     lanterns: [
       { x: 210, yOffset: -18 },
@@ -802,12 +810,16 @@
       this._drawKeepersCottage(ctx, horizonY, camX);
       this._drawLighthouse(ctx, lamp, state.beamAngle, time);
 
-      // 9. Main Player Character
+      // 9. Main Player Character & Lightweight Coastal Props
+      this._drawProps(ctx, horizonY, camX);
       if (state.player) {
         state.player.draw(ctx, horizonY, camX, time);
       }
 
-      // 10. Atmospheric Vignette
+      // 10. Dynamic Coastal Wind Gust Streaks
+      this._drawWindGusts(ctx, w, h, state.wind, time);
+
+      // 11. Atmospheric Vignette
       this._drawVignette(ctx, w, h);
     }
 
@@ -1884,6 +1896,62 @@
       ctx.restore();
     }
 
+    _drawProps(ctx, horizonY, camX) {
+      ctx.save();
+      for (const prop of WorldLayout.props) {
+        const x = prop.x - camX;
+        const y = horizonY + prop.yOffset - prop.h;
+        if (x < -40 || x > this.width + 40) continue;
+
+        if (prop.kind === 'crate') {
+          ctx.fillStyle = '#6b4c35';
+          ctx.fillRect(x, y, prop.w, prop.h);
+          ctx.strokeStyle = '#3f2d21';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x + 0.5, y + 0.5, prop.w - 1, prop.h - 1);
+          ctx.beginPath();
+          ctx.moveTo(x + 2, y + 2);
+          ctx.lineTo(x + prop.w - 2, y + prop.h - 2);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#5a3d2b';
+          ctx.beginPath();
+          ctx.roundRect(x, y, prop.w, prop.h, 4);
+          ctx.fill();
+          ctx.fillStyle = '#2d3b46';
+          ctx.fillRect(x, y + 4, prop.w, 2);
+          ctx.fillRect(x, y + prop.h - 6, prop.w, 2);
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawWindGusts(ctx, w, h, wind, time) {
+      if (!wind || Math.abs(wind.strength) < 0.08) return;
+      const intensity = Math.abs(wind.strength);
+      const dir = Math.sign(wind.strength);
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(210, 236, 246, ${0.12 + intensity * 0.22})`;
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const speed = (280 + (i % 4) * 90) * intensity;
+        const rawX = (i * 197 + time * speed * dir) % (w + 220);
+        const sx = rawX < -110 ? rawX + w + 220 : rawX;
+        const sy = 90 + ((i * 83) % Math.max(120, h - 180));
+        const len = 36 + (i % 3) * 28 + intensity * 28;
+
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + len * dir, sy + Math.sin(time * 4 + i) * 3);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     _drawVignette(ctx, w, h) {
       const grad = ctx.createRadialGradient(
         w * 0.5,
@@ -1923,6 +1991,7 @@
         player: this.player,
         nearbySwitchId: null,
         nearbyRotorId: null,
+        wind: { strength: 0, timer: 0, active: false, dir: 1 },
       };
 
       this.ui = {
@@ -1934,6 +2003,7 @@
         btnAudio: document.getElementById('btn-toggle-audio'),
         hudSwitches: document.getElementById('hud-switches'),
         hudCircuit: document.getElementById('hud-circuit'),
+        hudWind: document.getElementById('hud-wind'),
         hudAnim: document.getElementById('hud-anim'),
         hudAngle: document.getElementById('hud-angle'),
         hudPhase: document.getElementById('hud-phase'),
@@ -2073,11 +2143,43 @@
       const nearbyRotor = this._findNearbyRotor();
       this.state.nearbyRotorId = nearbyRotor ? nearbyRotor.id : null;
 
-      // Update rotating electrical rotors (spin faster as more switches activate)
+      // Periodic dynamic coastal wind gusts
+      const wState = this.state.wind;
+      wState.timer += dt;
+      const cycle = wState.timer % 9.5;
+      if (cycle < 3.6) {
+        // Smooth gust swell
+        const target = Math.sin((cycle / 3.6) * Math.PI) * wState.dir;
+        wState.strength += (target - wState.strength) * Math.min(1, dt * 5);
+        wState.active = true;
+      } else {
+        wState.strength += (0 - wState.strength) * Math.min(1, dt * 4);
+        if (wState.active && cycle > 9.3) {
+          wState.dir *= -1;
+          wState.active = false;
+        }
+      }
+
+      // Push lightweight coastal props across platforms with wind gusts
+      for (const prop of WorldLayout.props) {
+        prop.vx += wState.strength * 140 * dt;
+        prop.vx *= Math.pow(0.25, dt);
+        prop.x += prop.vx * dt;
+        if (prop.x < prop.minX) {
+          prop.x = prop.minX;
+          prop.vx = 0;
+        } else if (prop.x > prop.maxX) {
+          prop.x = prop.maxX;
+          prop.vx = 0;
+        }
+      }
+
+      // Update rotating electrical rotors (spin faster with switches + wind gust torque)
       const activeCount = WorldLayout.switches.filter((s) => s.active).length;
       const speedMult = 0.25 + (activeCount / WorldLayout.switches.length) * 1.45;
       for (const r of WorldLayout.rotors) {
-        r.angle += r.dir * r.speed * speedMult * dt;
+        const windTorque = wState.strength * 0.85;
+        r.angle += (r.dir * r.speed * speedMult + windTorque) * dt;
       }
 
       // Smooth side-scrolling camera following the player
@@ -2144,6 +2246,16 @@
       const allActive = activeCount === WorldLayout.switches.length;
       if (this.ui.hudSwitches) {
         this.ui.hudSwitches.textContent = `${activeCount}/${WorldLayout.switches.length}`;
+      }
+      if (this.ui.hudWind) {
+        const s = this.state.wind.strength;
+        if (Math.abs(s) < 0.14) {
+          this.ui.hudWind.textContent = 'Calm';
+          this.ui.hudWind.style.color = '#9eb3c4';
+        } else {
+          this.ui.hudWind.textContent = s > 0 ? 'Gust →' : '← Gust';
+          this.ui.hudWind.style.color = '#8fd8f0';
+        }
       }
       if (this.ui.hudCircuit) {
         this.ui.hudCircuit.textContent = allActive
