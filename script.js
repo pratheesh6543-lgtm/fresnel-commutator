@@ -91,6 +91,14 @@
       { x: 2130, width: 112, topOffset: -152, height: 14 },
       { x: 2420, width: 140, topOffset: -134, height: 14 },
     ],
+    // Interactive electrical commutator switches placed across cliffs and ledges
+    switches: [
+      { id: 'sw-1', label: 'West Pier', x: 220, yOffset: -18, active: false },
+      { id: 'sw-2', label: 'Tower Relay', x: 700, yOffset: -138, active: false },
+      { id: 'sw-3', label: 'Mid Reef', x: 1094, yOffset: -108, active: false },
+      { id: 'sw-4', label: 'East Bluff', x: 1558, yOffset: -128, active: false },
+      { id: 'sw-5', label: 'Harbor Point', x: 2490, yOffset: -134, active: false },
+    ],
     // Harbor lanterns perched along platforms
     lanterns: [
       { x: 210, yOffset: -18 },
@@ -772,12 +780,13 @@
       this._drawForegroundWaves(ctx, w, h, horizonY, camX, time);
       this._drawMist(ctx, w, h, camX, time);
 
-      // 7. Side-Scrolling Platformer Terrain (Bridges, Cliffs, Elevated Ledges, Trees, Lanterns)
+      // 7. Side-Scrolling Platformer Terrain (Bridges, Cliffs, Elevated Ledges, Trees, Lanterns, Switches)
       this._drawBridges(ctx, horizonY, camX);
       this._drawPlatforms(ctx, h, horizonY, camX);
       this._drawLedges(ctx, horizonY, camX);
       this._drawTrees(ctx, horizonY, camX, time);
       this._drawLanterns(ctx, horizonY, camX, time);
+      this._drawSwitches(ctx, horizonY, camX, state.nearbySwitchId, time);
 
       // 8. Hero Coastal Lighthouse & Keeper's Cottage
       this._drawKeepersCottage(ctx, horizonY, camX);
@@ -1320,6 +1329,90 @@
       ctx.restore();
     }
 
+    _drawSwitches(ctx, horizonY, camX, nearbySwitchId, time) {
+      ctx.save();
+      for (const sw of WorldLayout.switches) {
+        const x = sw.x - camX;
+        const y = horizonY + sw.yOffset;
+        if (x < -80 || x > this.width + 80) continue;
+
+        const isActive = sw.active;
+        const isNearby = sw.id === nearbySwitchId;
+
+        // Soft ambient glow when active
+        if (isActive) {
+          const pulse = 0.8 + 0.2 * Math.sin(time * 5 + sw.x);
+          const halo = ctx.createRadialGradient(x, y - 22, 2, x, y - 22, 42);
+          halo.addColorStop(0, `rgba(110, 255, 210, ${0.42 * pulse})`);
+          halo.addColorStop(0.55, `rgba(255, 207, 86, ${0.18 * pulse})`);
+          halo.addColorStop(1, 'rgba(110, 255, 210, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(x, y - 22, 42, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Mounting pedestal
+        ctx.fillStyle = '#253442';
+        ctx.fillRect(x - 10, y - 28, 20, 28);
+        ctx.fillStyle = '#18242e';
+        ctx.fillRect(x - 13, y - 4, 26, 4);
+
+        // Brass housing border
+        ctx.strokeStyle = isActive ? '#7cf7d0' : 'rgba(216, 166, 78, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - 9, y - 27, 18, 22);
+
+        // Status indicator lamp
+        ctx.fillStyle = isActive ? '#6effd2' : '#c95844';
+        ctx.beginPath();
+        ctx.arc(x, y - 20, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Commutator lever arm (tilts right when active, left when inactive)
+        ctx.save();
+        ctx.translate(x, y - 10);
+        ctx.rotate(isActive ? 0.58 : -0.58);
+        ctx.strokeStyle = '#d8a64e';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -16);
+        ctx.stroke();
+
+        ctx.fillStyle = isActive ? '#fff4cc' : '#8c6d3a';
+        ctx.beginPath();
+        ctx.arc(0, -16, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Interaction indicator when player is nearby
+        if (isNearby) {
+          const floatY = y - 52 + Math.sin(time * 4.5) * 3;
+          const label = isActive ? '[E] Deactivate' : '[E] Activate';
+          ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+          const textW = ctx.measureText(label).width;
+          const pillW = textW + 16;
+          const pillH = 22;
+
+          ctx.fillStyle = 'rgba(11, 27, 43, 0.9)';
+          ctx.strokeStyle = isActive ? '#6effd2' : '#ffcf56';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.roundRect(x - pillW / 2, floatY - pillH / 2, pillW, pillH, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isActive ? '#9effdf' : '#ffe394';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x, floatY + 0.5);
+        }
+      }
+      ctx.restore();
+    }
+
     _drawKeepersCottage(ctx, horizonY, camX) {
       const cx = this.config.world.lighthouseX - 96 - camX;
       const cy = horizonY - 64;
@@ -1491,6 +1584,7 @@
         cameraVelX: 0,
         elapsed: 0,
         player: this.player,
+        nearbySwitchId: null,
       };
 
       this.ui = {
@@ -1500,6 +1594,7 @@
         btnStart: document.getElementById('btn-start'),
         btnPause: document.getElementById('btn-pause'),
         btnAudio: document.getElementById('btn-toggle-audio'),
+        hudSwitches: document.getElementById('hud-switches'),
         hudAnim: document.getElementById('hud-anim'),
         hudAngle: document.getElementById('hud-angle'),
         hudPhase: document.getElementById('hud-phase'),
@@ -1550,9 +1645,15 @@
       };
 
       this.input.callbacks.onToggleSweep = () => {
-        if (this.state.mode === 'running') {
-          this.state.autoSweep = !this.state.autoSweep;
+        if (this.state.mode !== 'running') return;
+
+        // Prioritize toggling a nearby electrical switch; otherwise toggle beam sweep
+        const nearby = this._findNearbySwitch();
+        if (nearby) {
+          nearby.active = !nearby.active;
+          return;
         }
+        this.state.autoSweep = !this.state.autoSweep;
       };
     }
 
@@ -1619,6 +1720,10 @@
       // Update player character physics & animation
       this.player.update(dt, this.input, GameConfig.world.width);
 
+      // Update nearby interactive electrical switch detection
+      const nearby = this._findNearbySwitch();
+      this.state.nearbySwitchId = nearby ? nearby.id : null;
+
       // Smooth side-scrolling camera following the player
       const targetCamX = this.player.x + this.player.width * 0.5 - this.renderer.width * 0.4;
       const maxScroll = Math.max(0, GameConfig.world.width - this.renderer.width);
@@ -1642,11 +1747,31 @@
       }
     }
 
+    _findNearbySwitch() {
+      const px = this.player.x + this.player.width * 0.5;
+      const py = this.player.y + this.player.height;
+      let closest = null;
+      let bestDist = 68;
+
+      for (const sw of WorldLayout.switches) {
+        const dist = Math.hypot(px - sw.x, py - sw.yOffset);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          closest = sw;
+        }
+      }
+      return closest;
+    }
+
     _updateHUD() {
       let deg = Math.round(((this.state.beamAngle * 180) / Math.PI) % 360);
       if (deg < 0) deg += 360;
       const animLabel =
         this.player.animState.charAt(0).toUpperCase() + this.player.animState.slice(1);
+      const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      if (this.ui.hudSwitches) {
+        this.ui.hudSwitches.textContent = `${activeCount}/${WorldLayout.switches.length}`;
+      }
       this.ui.hudAnim.textContent = animLabel;
       this.ui.hudAngle.textContent = `${String(deg).padStart(3, '0')}°`;
       this.ui.hudPhase.textContent = this.state.autoSweep ? 'Auto' : 'Manual';
