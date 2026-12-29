@@ -99,6 +99,11 @@
       { id: 'sw-4', label: 'East Bluff', x: 1558, yOffset: -128, active: false },
       { id: 'sw-5', label: 'Harbor Point', x: 2490, yOffset: -134, active: false },
     ],
+    // Rotating electrical rotor mechanisms integrated into the coastal circuit
+    rotors: [
+      { id: 'rot-1', label: 'West Rotor', x: 920, yOffset: -185, radius: 34, angle: 0, speed: 0.9, dir: 1 },
+      { id: 'rot-2', label: 'East Rotor', x: 1810, yOffset: -175, radius: 38, angle: 1.1, speed: 1.25, dir: -1 },
+    ],
     // Harbor lanterns perched along platforms
     lanterns: [
       { x: 210, yOffset: -18 },
@@ -187,6 +192,9 @@
         }
         if (e.code === 'KeyE' && typeof this.callbacks.onToggleSweep === 'function') {
           this.callbacks.onToggleSweep();
+        }
+        if (e.code === 'KeyR' && typeof this.callbacks.onReverseRotor === 'function') {
+          this.callbacks.onReverseRotor();
         }
       });
 
@@ -782,6 +790,7 @@
 
       // 7. Side-Scrolling Platformer Terrain & Electrical Circuit Pathways
       this._drawElectricalConnections(ctx, horizonY, camX, lamp, time);
+      this._drawRotors(ctx, horizonY, camX, state.nearbyRotorId, time);
       this._drawBridges(ctx, horizonY, camX);
       this._drawPlatforms(ctx, h, horizonY, camX);
       this._drawLedges(ctx, horizonY, camX);
@@ -1462,6 +1471,100 @@
       ctx.restore();
     }
 
+    _drawRotors(ctx, horizonY, camX, nearbyRotorId, time) {
+      const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      const energized = activeCount > 0;
+      const allComplete = activeCount === WorldLayout.switches.length;
+
+      ctx.save();
+      for (const r of WorldLayout.rotors) {
+        const x = r.x - camX;
+        const y = horizonY + r.yOffset;
+        if (x < -100 || x > this.width + 100) continue;
+
+        const isNearby = r.id === nearbyRotorId;
+
+        // Ambient glow when energized by active switches
+        if (energized) {
+          const glow = ctx.createRadialGradient(x, y, 4, x, y, r.radius + 26);
+          glow.addColorStop(
+            0,
+            allComplete ? 'rgba(110, 255, 210, 0.34)' : 'rgba(255, 207, 86, 0.24)'
+          );
+          glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(x, y, r.radius + 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Fixed mounting ring
+        ctx.strokeStyle = allComplete
+          ? '#6effd2'
+          : energized
+          ? 'rgba(255, 207, 86, 0.65)'
+          : 'rgba(140, 160, 175, 0.38)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(x, y, r.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Rotating brass rotor blades & copper contacts
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(r.angle);
+
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.strokeStyle = '#d8a64e';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(r.radius - 4, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = allComplete ? '#6effd2' : energized ? '#ffe599' : '#6c7c88';
+          ctx.beginPath();
+          ctx.arc(r.radius - 4, 0, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Central hub
+        ctx.fillStyle = '#243442';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = allComplete ? '#6effd2' : energized ? '#ffcf56' : '#c95844';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Interaction prompt
+        if (isNearby) {
+          const floatY = y - r.radius - 18 + Math.sin(time * 4.5) * 3;
+          const dirText = r.dir > 0 ? 'CW' : 'CCW';
+          const label = `[R] Reverse (${dirText})`;
+          ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+          const pillW = ctx.measureText(label).width + 16;
+          ctx.fillStyle = 'rgba(11, 27, 43, 0.9)';
+          ctx.strokeStyle = '#ffcf56';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.roundRect(x - pillW / 2, floatY - 11, pillW, 22, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffe394';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x, floatY + 0.5);
+        }
+      }
+      ctx.restore();
+    }
+
     _drawSwitches(ctx, horizonY, camX, nearbySwitchId, time) {
       ctx.save();
       for (const sw of WorldLayout.switches) {
@@ -1819,6 +1922,7 @@
         elapsed: 0,
         player: this.player,
         nearbySwitchId: null,
+        nearbyRotorId: null,
       };
 
       this.ui = {
@@ -1890,6 +1994,14 @@
         }
         this.state.autoSweep = !this.state.autoSweep;
       };
+
+      this.input.callbacks.onReverseRotor = () => {
+        if (this.state.mode !== 'running') return;
+        const nearbyRotor = this._findNearbyRotor();
+        if (nearbyRotor) {
+          nearbyRotor.dir *= -1;
+        }
+      };
     }
 
     setMode(nextMode) {
@@ -1955,9 +2067,18 @@
       // Update player character physics & animation
       this.player.update(dt, this.input, GameConfig.world.width);
 
-      // Update nearby interactive electrical switch detection
+      // Update nearby interactive electrical switch & rotor detection
       const nearby = this._findNearbySwitch();
       this.state.nearbySwitchId = nearby ? nearby.id : null;
+      const nearbyRotor = this._findNearbyRotor();
+      this.state.nearbyRotorId = nearbyRotor ? nearbyRotor.id : null;
+
+      // Update rotating electrical rotors (spin faster as more switches activate)
+      const activeCount = WorldLayout.switches.filter((s) => s.active).length;
+      const speedMult = 0.25 + (activeCount / WorldLayout.switches.length) * 1.45;
+      for (const r of WorldLayout.rotors) {
+        r.angle += r.dir * r.speed * speedMult * dt;
+      }
 
       // Smooth side-scrolling camera following the player
       const targetCamX = this.player.x + this.player.width * 0.5 - this.renderer.width * 0.4;
@@ -1993,6 +2114,22 @@
         if (dist <= bestDist) {
           bestDist = dist;
           closest = sw;
+        }
+      }
+      return closest;
+    }
+
+    _findNearbyRotor() {
+      const px = this.player.x + this.player.width * 0.5;
+      const py = this.player.y + this.player.height * 0.5;
+      let closest = null;
+      let bestDist = 140;
+
+      for (const r of WorldLayout.rotors) {
+        const dist = Math.hypot(px - r.x, py - r.yOffset);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          closest = r;
         }
       }
       return closest;
